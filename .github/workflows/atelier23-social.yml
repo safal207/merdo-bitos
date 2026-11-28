@@ -19,4 +19,4 @@ jobs:
         with:
           node-version: "22"
       - name: Backend and client integration
-        run: node --test server/atelier23-social/server.test.mjs
+        run: node --test server/atelier23-social/server.test.mjs server/atelier23-social/stress.test.mjs
