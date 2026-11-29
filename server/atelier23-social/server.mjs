@@ -12,7 +12,10 @@ export function createSocialServer({file="social.sqlite",origin,secret,clock=Dat
  for(const id of TARGETS)db.prepare("INSERT OR IGNORE INTO totals(target,n) VALUES (?,0)").run(id);
  const transaction=fn=>{db.exec("BEGIN IMMEDIATE");try{const x=fn();db.exec("COMMIT");return x}catch(e){db.exec("ROLLBACK");throw e}};
  const stats=()=>{const counts=Object.fromEntries(db.prepare("SELECT target,n FROM totals").all().map(r=>[r.target,r.n]));return {counts,ranking:TARGETS.slice(1).map(target=>({target,count:counts[target]})).sort((a,b)=>b.count-a.count||a.target.localeCompare(b.target)),scope:"accepted_taps"}};
- function take(key,max,expires){const old=db.prepare("SELECT n FROM limits WHERE k=?").get(key);if((old?.n||0)>=max)return false;db.prepare("INSERT INTO limits(k,n,expires) VALUES (?,1,?) ON CONFLICT(k) DO UPDATE SET n=n+1").run(key,expires);return true}
+ const used=k=>db.prepare("SELECT n FROM limits WHERE k=?").get(k)?.n||0;
+ function add(k,expires){db.prepare("INSERT INTO limits(k,n,expires) VALUES (?,1,?) ON CONFLICT(k) DO UPDATE SET n=n+1").run(k,expires)}
+ // Check every quota before changing any; rejected requests consume no accepted-tap allowance.
+ function takeAll(rules){if(rules.some(([k,max])=>used(k)>=max))return false;for(const [k,,expires] of rules)add(k,expires);return true}
  const fail=(status,error)=>({status,body:{error}});
  function cleanup(now){db.prepare("DELETE FROM limits WHERE expires<=?").run(now);db.prepare("DELETE FROM sessions WHERE expires<=?").run(now);db.prepare("DELETE FROM events WHERE ts<?").run(now-DAY)}
  const ipKey=(address,day)=>createHmac("sha256",secret).update(day+":"+address).digest("hex");
@@ -31,20 +34,24 @@ export function createSocialServer({file="social.sqlite",origin,secret,clock=Dat
    const result=transaction(()=>{
     cleanup(now);
     if(req.url==="/v1/session"){
-     if(!take("issue:"+ip+":"+minute,10,(minute+1)*MIN))return fail(429,"session_limit");
-     if(!take("issue-day:"+ip,100,(day+1)*DAY))return fail(429,"session_limit");
+     if(!takeAll([["issue:"+ip+":"+minute,120,(minute+1)*MIN],["issue-day:"+ip,1000,(day+1)*DAY]]))return fail(429,"session_limit");
      const token=randomBytes(32).toString("hex");db.prepare("INSERT INTO sessions VALUES (?,?)").run(sha(token),now+DAY);
      return {status:201,body:{token}};
     }
     const token=(req.headers.authorization||"").replace(/^Bearer /,"");
     if(!/^[a-f0-9]{64}$/.test(token)||!db.prepare("SELECT 1 FROM sessions WHERE token=? AND expires>?").get(sha(token),now))return fail(401,"session");
     const hash=sha(token),{target,eventId}=body;
-    if(!TARGETS.includes(target)||typeof eventId!=="string"||!/^[a-f0-9-]{36}$/.test(eventId))return fail(400,"invalid_event");
+    if(!TARGETS.includes(target)||typeof eventId!=="string"||!/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(eventId))return fail(400,"invalid_event");
     const old=db.prepare("SELECT token,target FROM events WHERE id=?").get(eventId);
     if(old)return old.token===hash&&old.target===target?{status:200,body:{accepted:true,duplicate:true,...stats()}}:fail(409,"event_conflict");
-    if(!take("tap:"+hash+":"+minute,30,(minute+1)*MIN))return fail(429,"tap_limit");
-    if(!take("ip:"+ip+":"+minute,120,(minute+1)*MIN))return fail(429,"tap_limit");
-    if(!take("day:"+ip,1000,(day+1)*DAY))return fail(429,"tap_limit");
+    const until=(minute+1)*MIN,dayEnd=(day+1)*DAY;
+    const active="active:"+ip+":"+minute,member="member:"+ip+":"+minute+":"+hash;
+    const isNew=used(member)===0;
+    // A session is not a verified person. Shared-source capacity grows only with active
+    // sessions, with a hard ceiling; session churn cannot create unlimited capacity.
+    const sourceCap=Math.min(420,120+3*(used(active)+(isNew?1:0)));
+    if(!takeAll([["tap:"+hash+":"+minute,30,until],["tap-day:"+hash+":"+day,300,dayEnd],["ip:"+ip+":"+minute,sourceCap,until],["day:"+ip,3000,dayEnd]]))return fail(429,"tap_limit");
+    if(isNew){add(member,until);add(active,until)}
     db.prepare("INSERT INTO events VALUES (?,?,?,?)").run(eventId,hash,target,now);
     db.prepare("UPDATE totals SET n=n+1 WHERE target=?").run(target);
     return {status:200,body:{accepted:true,duplicate:false,...stats()}};
