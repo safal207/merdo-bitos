@@ -45,6 +45,12 @@ const navy=result.products.find(x=>x.id==="navy"),grey=result.products.find(x=>x
 assert.deepEqual([navy.likeVisits,navy.likeTaps,navy.repeatLikeTaps,navy.saveVisits,navy.selectedVisits,navy.bookingIntentVisits],[1,3,2,1,1,1]);
 assert.equal(grey.likeVisits,1);assert.equal(grey.likeTaps,1);assert.equal(black.likeVisits,0);
 assert.equal(result.ranking[0].id,"navy");assert.equal(result.products.length,PRODUCTS.length);
+const strongerIntent=buildSocialIntelligence([...rows,
+ {type:"look_view",visit:"visit-e",ts:1,target:"grey"},
+ {type:"look_selected",visit:"visit-e",ts:2,target:"grey"},
+ {type:"booking_click",visit:"visit-e",ts:3,target:"grey"}
+]);
+assert.equal(strongerIntent.ranking[0].id,"grey","one extra downstream intent visit outranks more repeat likes");
 assert.equal(buildSocialIntelligence([]).totals.likeTaps,0);
 assert.equal(buildSocialIntelligence([{type:"booking_click",visit:"fake",ts:1,target:"navy"}]).verifiedOutcomes.purchases,null);
 assert.equal(buildSocialIntelligence([{type:"reaction",intent:"like_on",visit:"fake",ts:1,target:"navy"}]).verifiedOutcomes.confirmedBookings,null);
