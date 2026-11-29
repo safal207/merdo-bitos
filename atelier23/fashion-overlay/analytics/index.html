@@ -100,6 +100,7 @@ function render(){
  const signalMetrics=[
   ["Лайк-нажатия","likeTaps",demo?DEMO.likes:social.totals.likeTaps,"Включая повторы; не число людей"],
   ["Визиты с лайком","likeVisits",demo?null:social.totals.likeVisits,"Уникальные ID загрузки страницы"],
+  ["Повторные лайки","repeatLikeTaps",demo?null:social.totals.repeatLikeTaps,"Повторные нажатия, не новые посетители"],
   ["Визиты с сохранением","saveVisits",demo?null:social.totals.saveVisits,"Добавили образ в избранное"],
   ["Открытия меню отправки","shareMenuOpens",demo?DEMO.shares:social.totals.shareMenuOpens,"Не подтверждение отправки"],
   ["Копирования ссылок","copiedLinks",demo?DEMO.copied:social.totals.copiedLinks,"Копирование не равно отправке"],
@@ -110,7 +111,7 @@ function render(){
   ["Покупки","purchases",demo?DEMO.sales:null,"В локальном режиме нет интеграции с POS/CRM"]
  ];
  $("social-metrics").replaceChildren(...signalMetrics.map(([label,key,val,note])=>metric(label,key,demo||log.available?val:null,note)));
- $("social-note").textContent=demo?"ДЕМО · Иллюстративные события. Уникальные визиты с лайком/сохранением в образце не заданы; поэтому показаны как «—».":"ЛОКАЛЬНО · Только журнал этого браузера. Один человек может создать несколько ID визита на разных загрузках страницы.";
+ $("social-note").textContent=demo?"ДЕМО · Иллюстративные события. Уникальные визиты с лайком/сохранением в образце не заданы; поэтому показаны как «—».":!log.available?"ЛОКАЛЬНО · Хранилище браузера недоступно или повреждено. Показатели не рассчитаны.":"ЛОКАЛЬНО · Только журнал этого браузера. Один человек может создать несколько ID визита на разных загрузках страницы.";
  const journey=demo?[["Просмотрели ролик ≥ 3 с",DEMO.filmViews],["Выбрали образ",DEMO.looks],["Перешли к форме примерки",DEMO.booking]]:social.journey.map(s=>[s.label,s.visits]);
  $("social-journey").replaceChildren(...journey.map(([label,n])=>{const el=element("div","signal-step");el.append(element("span","",label),element("b","",num(demo||log.available?n:null)));return el}));
  const definitions=[
@@ -122,14 +123,14 @@ function render(){
  ];
  $("social-definitions").replaceChildren(...definitions.map(([term,description])=>{const li=element("li");li.append(element("strong","",term+" — "),document.createTextNode(description));return li}));
  $("social-outcomes-note").textContent=demo?"Подтверждённые записи, визиты и покупки ниже — только синтетический сценарий.":"Подтверждённые записи, состоявшиеся примерки, покупки и выручка не подключены. Они останутся «Нет данных», пока не поступят из проверенного календаря/CRM/POS.";
- const productRows=demo?DEMO.products.map(p=>({id:p.id,likes:p.likes,saves:p.saves,selected:p.selected,booking:p.booking})):social.ranking.map(p=>({id:p.id,likes:p.likeVisits,saves:p.saveVisits,selected:p.selectedVisits,booking:p.bookingIntentVisits}));
+ const productRows=demo?DEMO.products.map(p=>({id:p.id,likes:p.likes,saves:p.saves,selected:p.selected,booking:p.booking})):social.ranking.map(p=>({id:p.id,likes:log.available?p.likeVisits:null,saves:log.available?p.saveVisits:null,selected:log.available?p.selectedVisits:null,booking:log.available?p.bookingIntentVisits:null}));
  const names=new Map(CATALOG.map(([id,name])=>[id,name]));
  const table=document.createElement("table");table.className="signal-table";
  const head=document.createElement("thead"),headRow=document.createElement("tr");
  for(const label of ["Образ",demo?"Лайк-нажатия":"Визиты с лайком",demo?"Сохранения":"Визиты с сохранением",demo?"Выборы":"Визиты с выбором",demo?"Клики к примерке":"Визиты с переходом"])headRow.append(element("th","",label));
  head.append(headRow);table.append(head);
  const body=document.createElement("tbody");
- for(const row of productRows){const tr=document.createElement("tr");for(const value of [names.get(row.id)||row.id,row.likes,row.saves,row.selected,row.booking])tr.append(element("td","",typeof value==="number"?num(value):value));body.append(tr)}
+ for(const row of productRows){const tr=document.createElement("tr");for(const value of [names.get(row.id)||row.id,row.likes,row.saves,row.selected,row.booking])tr.append(element("td","",typeof value==="string"?value:num(value)));body.append(tr)}
  table.append(body);$("social-products").replaceChildren(table);
  const funnel=demo?DEMO.funnel:localFunnel(log.rows);
  $("funnel-note").textContent=demo?"Условная когорта: уникальные участники, прошедшие предыдущие этапы.":"Последовательные этапы по ID визита в сохранённом журнале. Прямые переходы и новые загрузки могут не войти.";
