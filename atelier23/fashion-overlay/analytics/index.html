@@ -123,7 +123,7 @@ function render(){
  ];
  $("social-definitions").replaceChildren(...definitions.map(([term,description])=>{const li=element("li");li.append(element("strong","",term+" — "),document.createTextNode(description));return li}));
  $("social-outcomes-note").textContent=demo?"Подтверждённые записи, визиты и покупки ниже — только синтетический сценарий.":"Подтверждённые записи, состоявшиеся примерки, покупки и выручка не подключены. Они останутся «Нет данных», пока не поступят из проверенного календаря/CRM/POS.";
- const productRows=demo?DEMO.products.map(p=>({id:p.id,likes:p.likes,saves:p.saves,selected:p.selected,booking:p.booking})):social.ranking.map(p=>({id:p.id,likes:log.available?p.likeVisits:null,saves:log.available?p.saveVisits:null,selected:log.available?p.selectedVisits:null,booking:log.available?p.bookingIntentVisits:null}));
+ const productRows=demo?DEMO.products.map(p=>({id:p.id,likes:p.likes,saves:p.saves,selected:p.selected,booking:p.booking})).sort((a,b)=>b.booking-a.booking||b.selected-a.selected||b.saves-a.saves||b.likes-a.likes):social.ranking.map(p=>({id:p.id,likes:log.available?p.likeVisits:null,saves:log.available?p.saveVisits:null,selected:log.available?p.selectedVisits:null,booking:log.available?p.bookingIntentVisits:null}));
  const names=new Map(CATALOG.map(([id,name])=>[id,name]));
  const table=document.createElement("table");table.className="signal-table";
  const head=document.createElement("thead"),headRow=document.createElement("tr");
