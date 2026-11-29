@@ -31,7 +31,7 @@ test("idempotency under simultaneous retry; reject conflict, unknown target and 
  const rs=await Promise.all(Array.from({length:8},()=>f.like(a,"grey",id)));
  assert.equal(rs.filter(r=>r.body.duplicate===false).length,1);assert.equal(rs.filter(r=>r.body.duplicate===true).length,7);
  assert.equal((await f.like(a,"navy",id)).status,409);assert.equal((await f.like(b,"grey",id)).status,409);
- assert.equal((await f.like(a,"invalid")).status,400);assert.equal((await f.like("", "navy")).status,401);
+ assert.equal((await f.like(a,"invalid")).status,400);assert.equal((await f.like(a,"grey","-".repeat(36))).status,400);assert.equal((await f.like("", "navy")).status,401);
  assert.equal((await f.request("/v1/stats",undefined,undefined,"https://other.invalid")).status,403);
  assert.equal((await f.request("/v1/stats")).body.counts.grey,1);
 });
@@ -41,8 +41,11 @@ test("per-session and source rate limit, expiry and no inflation",async t=>{
  assert.equal(rs.filter(r=>r.status===200).length,30);assert.equal(rs.filter(r=>r.status===429).length,5);
  assert.equal((await f.request("/v1/stats")).body.counts.black,30);
  for(let i=0;i<3;i++){const token=await f.session();const r=await Promise.all(Array.from({length:30},()=>f.like(token,"black")));assert.equal(r.filter(x=>x.status===200).length,30)}
- const b=await f.session();assert.equal((await f.like(b,"black")).status,429);
- assert.equal((await f.request("/v1/stats")).body.counts.black,120);
+ const b=await f.session();
+ const burst=await Promise.all(Array.from({length:30},()=>f.like(b,"black")));
+ assert.equal(burst.filter(r=>r.status===200).length,15);
+ assert.equal(burst.filter(r=>r.status===429).length,15);
+ assert.equal((await f.request("/v1/stats")).body.counts.black,135);
  f.advance(60000);assert.equal((await f.like(b,"black")).status,200);
  f.advance(86400001);assert.equal((await f.like(b,"black")).status,401);
 });
@@ -61,4 +64,15 @@ test("client preserves local mode, serializes taps, retries same event ID and re
  assert.equal(client.snapshot.counts.navy,2);assert.equal(client.snapshot.counts.ivory,1);assert.equal(client.snapshot.ranking[0].target,"navy");
  assert.equal((await f.request("/v1/stats")).body.counts.navy,2);assert.ok(statuses.includes("pending"));assert.equal(statuses.at(-1),"ready");
  assert.ok(updates.length>=4);
+});
+
+test("rejected source requests do not consume the session allowance",async t=>{
+ const f=await fixture(t),tokens=await Promise.all(Array.from({length:5},()=>f.session()));
+ for(const token of tokens.slice(0,4))for(let i=0;i<30;i++)assert.equal((await f.like(token,"grey")).status,200);
+ const b=tokens[4];
+ for(let i=0;i<15;i++)assert.equal((await f.like(b,"grey")).status,200);
+ for(let i=0;i<40;i++)assert.equal((await f.like(b,"grey")).status,429);
+ const c=await f.session();assert.equal((await f.like(c,"grey")).status,200);
+ for(let i=0;i<2;i++)assert.equal((await f.like(b,"grey")).status,200);
+ assert.equal((await f.request("/v1/stats")).body.counts.grey,138);
 });
