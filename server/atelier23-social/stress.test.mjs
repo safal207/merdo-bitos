@@ -40,16 +40,32 @@ test("1000 simulated visitors, concurrent taps, retries, source limits and SQLit
   const attacker="127.2.0.1",session=await call(attacker,"/v1/session",{});assert.equal(session.status,201);
   const attack=await Promise.all(Array.from({length:100},()=>call(attacker,"/v1/likes",{target:"navy",eventId:randomUUID()},session.body.token)));
   assert.equal(attack.filter(r=>r.status===200).length,30);assert.equal(attack.filter(r=>r.status===429).length,70);blocked+=70;expected.navy+=30;
-  // Shared address scenario: legitimate users behind NAT can be throttled too.
+  // Shared address: 100 simultaneous session requests, followed by three real taps each.
   const nat=await Promise.all(Array.from({length:100},()=>call("127.3.0.1","/v1/session",{})));
-  assert.equal(nat.filter(r=>r.status===201).length,10);assert.equal(nat.filter(r=>r.status===429).length,90);
+  assert.equal(nat.filter(r=>r.status===201).length,100);
+  const natResults=await Promise.all(nat.flatMap((r,i)=>Array.from({length:3},()=>call("127.3.0.1","/v1/likes",{target:TARGETS[i%TARGETS.length],eventId:randomUUID()},r.body.token))));
+  assert.equal(natResults.filter(r=>r.status===200).length,300);
+  for(let i=0;i<100;i++)expected[TARGETS[i%TARGETS.length]]+=3;
+  // Session-churn attack: 12 sessions attempt 30 taps each in the same source window.
+  const churn=await Promise.all(Array.from({length:12},()=>call("127.4.0.1","/v1/session",{})));
+  assert.ok(churn.every(r=>r.status===201));
+  // Activate all 12 first to make the maximum budget deterministic.
+  const initial=await Promise.all(churn.map(r=>call("127.4.0.1","/v1/likes",{target:"navy",eventId:randomUUID()},r.body.token)));
+  assert.ok(initial.every(r=>r.status===200));
+  let churnAccepted=12,churnBlocked=0;
+  for(const session of churn){
+   const rs=await Promise.all(Array.from({length:29},()=>call("127.4.0.1","/v1/likes",{target:"navy",eventId:randomUUID()},session.body.token)));
+   churnAccepted+=rs.filter(r=>r.status===200).length;churnBlocked+=rs.filter(r=>r.status===429).length;
+  }
+  assert.equal(churnAccepted,156);assert.equal(churnBlocked,204);expected.navy+=churnAccepted;
+  const totalExpected=unique+30+300+churnAccepted;
   const stats=(await call("127.0.0.1","/v1/stats")).body;
   assert.deepEqual(stats.counts,expected);
-  assert.equal(instance.db.prepare("SELECT count(*) AS n FROM events").get().n,3030);
-  assert.equal(instance.db.prepare("SELECT sum(n) AS n FROM totals").get().n,3030);
+  assert.equal(instance.db.prepare("SELECT count(*) AS n FROM events").get().n,totalExpected);
+  assert.equal(instance.db.prepare("SELECT sum(n) AS n FROM totals").get().n,totalExpected);
   assert.equal(Object.values(instance.db.prepare("PRAGMA integrity_check").get())[0],"ok");
   await stop();await start();assert.deepEqual((await call("127.0.0.1","/v1/stats")).body,stats);
   timings.sort((a,b)=>a-b);
-  console.log("STRESS_RESULT "+JSON.stringify({visitors,acceptedVisitorTaps:unique,duplicateRetries:duplicates,acceptedAttackTaps:30,blockedAttackTaps:blocked,sharedIpSessionsAccepted:10,sharedIpSessionsBlocked:90,totalCommitted:3030,requests:timings.length,p95Ms:Math.round(timings[Math.ceil(timings.length*.95)-1]),elapsedMs:Math.round(performance.now()-begin),integrity:"ok",restart:"pass"}));
+  console.log("STRESS_RESULT "+JSON.stringify({visitors,acceptedVisitorTaps:unique,duplicateRetries:duplicates,acceptedAttackTaps:30,blockedAttackTaps:blocked,sharedIpSessionsAccepted:100,sharedIpSessionsBlocked:0,sharedIpTapsAccepted:300,churnAccepted,churnBlocked,totalCommitted:totalExpected,requests:timings.length,p95Ms:Math.round(timings[Math.ceil(timings.length*.95)-1]),elapsedMs:Math.round(performance.now()-begin),integrity:"ok",restart:"pass"}));
  }finally{if(instance)await stop();await rm(dir,{recursive:true,force:true})}
 });
