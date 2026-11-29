@@ -48,4 +48,10 @@ assert.equal(result.ranking[0].id,"navy");assert.equal(result.products.length,PR
 assert.equal(buildSocialIntelligence([]).totals.likeTaps,0);
 assert.equal(buildSocialIntelligence([{type:"booking_click",visit:"fake",ts:1,target:"navy"}]).verifiedOutcomes.purchases,null);
 assert.equal(buildSocialIntelligence([{type:"reaction",intent:"like_on",visit:"fake",ts:1,target:"navy"}]).verifiedOutcomes.confirmedBookings,null);
+const reordered=buildSocialIntelligence([
+ {type:"look_selected",visit:"x",ts:1,target:"navy"},
+ {type:"booking_click",visit:"x",ts:2,target:"navy"},
+ {type:"look_view",visit:"x",ts:3,target:"navy"}
+]);
+assert.deepEqual(reordered.journey.map(x=>x.visits),[1,0,0],"events before exposure must not be retroactively attributed");
 console.log("PASS REACTION-005: repeated likes vs unique visits, saves, share signals, ordered intent, per-product ranking and no inferred sales");
